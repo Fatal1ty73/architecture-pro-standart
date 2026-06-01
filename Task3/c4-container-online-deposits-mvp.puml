@@ -1,0 +1,61 @@
+@startuml
+!include ../C4-Base-Diagrams/C4_Container.puml
+
+title C4 Container: MVP открытия депозитов онлайн
+
+Person(new_client, "Новый клиент", "Оставляет заявку на сайте")
+Person(bank_client, "Клиент банка", "Подаёт подтверждённую заявку в интернет-банке")
+Person(call_operator, "Оператор колл-центра", "Связывается с новым клиентом")
+Person(deposit_manager, "Менеджер депозитного бэк-офиса", "Обрабатывает онлайн-заявку")
+Person(credit_manager, "Менеджер кредитного бэк-офиса", "Согласовывает специальную ставку")
+Person(branch_manager, "Сотрудник отделения", "Идентифицирует нового клиента и оформляет документы")
+
+System(site, "Сайт банка", "Показывает публичный каталог и принимает Ф. И. О. и телефон")
+
+System_Boundary(ib_boundary, "Интернет-банк") {
+  Container(ib_ui, "Web UI интернет-банка", "ASP.NET MVC 4.5", "Раздел депозитов в принятой дизайн-системе банка")
+  Container(ib_monolith, "Монолит интернет-банка", ".NET Framework 4.5", "Авторизация клиента и интеграция с Deposit API по HTTPS")
+  ContainerDb(ib_db, "БД интернет-банка", "MS SQL", "Существующие данные интернет-банка")
+}
+
+System_Boundary(platform_boundary, "Платформа онлайн-депозитов MVP") {
+  Container(deposit_api, "Deposit API", "Java, Spring Boot", "Каталог, персональные предложения, OTP, заявки, статусы и аудит")
+  ContainerDb(deposit_db, "Deposit DB", "MS SQL", "Локальная витрина ставок и продуктов; заявки, статусы и ключи идемпотентности")
+  ContainerQueue(kafka, "Kafka", "Apache Kafka", "Асинхронная доставка заявок, ставок и статусов")
+  Container(abs_adapter, "Адаптер АБС", "Java, Spring Boot", "Ограничивает нагрузку и преобразует события в контролируемые вызовы АБС")
+  Container(call_adapter, "Адаптер колл-центра", "Java, Spring Boot", "Передаёт лиды с сайта в систему колл-центра")
+}
+
+System_Boundary(abs_boundary, "АБС") {
+  Container(abs_desktop, "Desktop-клиент АБС", "Delphi", "Рабочее место отделений и бэк-офиса")
+  Container(abs_deposit_module, "Модуль депозитов АБС", "PL/SQL", "Справочник ставок, заявки, согласование условий, роли и аудит")
+  Container(abs_integration, "Интеграционные процедуры АБС", "PL/SQL", "Контролируемый импорт заявок и экспорт ставок и статусов")
+  ContainerDb(abs_db, "БД АБС", "Oracle", "Учёт счетов, договоров, операций, документов и депозитных заявок")
+}
+
+System_Ext(call_center, "Система колл-центра", "Отображает оператору обращение нового клиента")
+System_Ext(sms_gateway, "СМС-шлюз", "Отправляет OTP и статусные уведомления через телеком-оператора")
+
+Rel(new_client, site, "Просматривает продукты и оставляет заявку", "HTTPS")
+Rel(bank_client, ib_ui, "Просматривает предложения и подаёт заявку", "HTTPS")
+Rel(ib_ui, ib_monolith, "Передаёт действия клиента", "Внутренний вызов")
+Rel(ib_monolith, ib_db, "Использует существующие данные", "SQL")
+Rel(site, deposit_api, "Получает каталог; создаёт лид", "HTTPS REST")
+Rel(ib_monolith, deposit_api, "Получает каталог и персональные ставки; создаёт и подтверждает заявку", "HTTPS REST")
+Rel(deposit_api, deposit_db, "Читает витрину; сохраняет заявки, статусы и аудит", "SQL")
+Rel(deposit_api, sms_gateway, "Запрашивает OTP и статусные СМС", "HTTPS API")
+Rel(deposit_api, kafka, "Публикует заявки; получает ставки и статусы", "Kafka protocol")
+Rel(kafka, abs_adapter, "Доставляет заявки; принимает ставки и статусы", "Kafka protocol")
+Rel(abs_adapter, abs_integration, "Импортирует заявки; получает изменения", "Контролируемые вызовы PL/SQL")
+Rel(abs_integration, abs_deposit_module, "Передаёт заявки и читает изменения", "PL/SQL")
+Rel(abs_deposit_module, abs_db, "Хранит ставки, заявки и договоры", "PL/SQL")
+Rel(abs_desktop, abs_deposit_module, "Работа со ставками, заявками и документами", "Внутренний вызов")
+Rel(kafka, call_adapter, "Доставляет лиды с сайта", "Kafka protocol")
+Rel(call_adapter, call_center, "Создаёт обращение", "HTTPS API")
+Rel(call_operator, call_center, "Обрабатывает обращение", "Web UI")
+Rel(deposit_manager, abs_desktop, "Подтверждает условия и открытие депозита", "Desktop UI")
+Rel(credit_manager, abs_desktop, "Согласовывает специальную ставку", "Desktop UI")
+Rel(branch_manager, abs_desktop, "Идентифицирует клиента и загружает документы", "Desktop UI")
+
+SHOW_LEGEND()
+@enduml

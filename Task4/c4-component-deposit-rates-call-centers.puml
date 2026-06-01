@@ -1,0 +1,41 @@
+@startuml
+!include ../C4-Base-Diagrams/C4_Component.puml
+
+title C4 Component: сервис публикации депозитных ставок
+
+Person(bank_operator, "Оператор колл-центра банка", "Консультирует клиента")
+Person_Ext(partner_operator, "Оператор партнёрского колл-центра", "Консультирует клиента")
+Person(support, "Команда сопровождения", "Реагирует на задержки и ошибки")
+
+Container_Ext(abs_adapter, "Адаптер АБС", "Java, Spring Boot", "Публикует события изменения ставок из АБС")
+ContainerQueue_Ext(kafka, "Kafka", "Apache Kafka", "Доставляет события изменения ставок")
+System_Ext(bank_call_center, "Система колл-центра банка", "Показывает ставки и время актуальности")
+System_Ext(partner_call_center, "Система партнёрского колл-центра", "Импортирует CSV и показывает ставки операторам")
+Container_Ext(sftp, "SFTP-сервер банка", "SFTP, SSH keys", "Предоставляет партнёру выделенный каталог read-only")
+
+Container_Boundary(publication_boundary, "Сервис публикации ставок") {
+  Component(rate_consumer, "Rate Event Consumer", "Java, Spring Boot", "Получает события ставок, проверяет версию и обновляет витрину")
+  ComponentDb(rate_db, "Rate Read Model", "MS SQL", "Хранит публичные ставки, версии и время актуальности")
+  Component(rate_api, "Rate API", "Java, Spring Boot", "Предоставляет внутреннему колл-центру read-only REST API")
+  Component(file_exporter, "Partner File Exporter", "Java, Spring Boot", "Формирует полную CSV-выгрузку и SHA-256 после изменений и по расписанию")
+  Component(monitoring, "Publication Monitoring", "Метрики и логи", "Контролирует возраст данных, ошибки API, публикации и скачивания")
+}
+
+Rel(abs_adapter, kafka, "Публикует RateChanged", "Kafka protocol")
+Rel(kafka, rate_consumer, "Доставляет RateChanged", "Kafka protocol")
+Rel(rate_consumer, rate_db, "Обновляет публичные ставки и версию", "SQL")
+Rel(rate_api, rate_db, "Читает актуальные ставки", "SQL")
+Rel(bank_call_center, rate_api, "Запрашивает ставки", "HTTPS REST, service auth")
+Rel(bank_operator, bank_call_center, "Просматривает ставки и время актуальности", "Web UI")
+Rel(file_exporter, rate_db, "Читает полный набор публичных ставок", "SQL")
+Rel(file_exporter, sftp, "Публикует временный CSV и SHA-256, затем переименовывает", "SFTP")
+Rel(partner_call_center, sftp, "Скачивает новую версию", "SFTP, SSH key")
+Rel(partner_operator, partner_call_center, "Просматривает импортированные ставки", "UI системы партнёра")
+Rel(rate_consumer, monitoring, "Передаёт метрики обработки событий", "Metrics")
+Rel(rate_api, monitoring, "Передаёт метрики API", "Metrics")
+Rel(file_exporter, monitoring, "Передаёт метрики выгрузки", "Metrics")
+Rel(sftp, monitoring, "Передаёт аудит доступа", "Logs")
+Rel(support, monitoring, "Получает оповещения", "Alerts")
+
+SHOW_LEGEND()
+@enduml

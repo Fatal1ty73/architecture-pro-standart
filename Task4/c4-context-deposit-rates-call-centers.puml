@@ -1,0 +1,28 @@
+@startuml
+!include ../C4-Base-Diagrams/C4_Context.puml
+
+title C4 Context: передача депозитных ставок в колл-центры
+
+Person(deposit_manager, "Менеджер депозитного бэк-офиса", "Ведёт актуальные публичные ставки")
+Person(bank_operator, "Оператор колл-центра банка", "Консультирует клиентов по актуальным ставкам")
+Person_Ext(partner_operator, "Оператор партнёрского колл-центра", "Консультирует клиентов по полученной выгрузке ставок")
+Person(support, "Команда сопровождения", "Контролирует актуальность данных и ошибки доставки")
+
+System(abs, "АБС", "Источник истины по депозитным ставкам")
+System(rate_publication, "Сервис публикации ставок", "Распространяет публичные ставки без прямых запросов потребителей к АБС")
+System(bank_call_center, "Система колл-центра банка", "Получает ставки через read-only API")
+System(sftp, "SFTP-сервер банка", "Публикует партнёру версионированные файлы ставок")
+System_Ext(partner_call_center, "Система партнёрского колл-центра", "Скачивает файлы и показывает ставки операторам партнёра")
+
+Rel(deposit_manager, abs, "Изменяет ставки", "Desktop UI")
+Rel(abs, rate_publication, "Публикует изменения ставок", "Kafka, адаптер АБС")
+Rel(bank_call_center, rate_publication, "Запрашивает публичные ставки", "HTTPS REST")
+Rel(bank_operator, bank_call_center, "Просматривает ставки", "Web UI")
+Rel(rate_publication, sftp, "Публикует CSV и SHA-256", "SFTP")
+Rel(partner_call_center, sftp, "Скачивает новую версию файла", "SFTP")
+Rel(partner_operator, partner_call_center, "Просматривает импортированные ставки", "UI системы партнёра")
+Rel(support, rate_publication, "Контролирует SLA актуальности и ошибки", "Метрики, логи, оповещения")
+Rel(support, sftp, "Контролирует выгрузки и скачивания", "Аудит и метрики")
+
+SHOW_LEGEND()
+@enduml
