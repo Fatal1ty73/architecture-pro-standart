@@ -1,0 +1,49 @@
+@startuml
+!include ../C4-Base-Diagrams/C4_Component.puml
+
+title C4 Component: платформа онлайн-кредитования
+
+Person(new_client, "Новый клиент", "Подаёт заявку на сайте")
+Person(bank_client, "Клиент банка", "Подаёт заявку в интернет-банке")
+
+System_Ext(site, "Сайт банка", "Показывает продукты и принимает данные нового клиента")
+System_Ext(ib, "Интернет-банк", "Показывает предложения и принимает подтверждённую заявку")
+System_Ext(conveyor, "Кредитный конвейер", "Обрабатывает заявки и вызывает скоринг")
+System_Ext(scoring, "Система кредитного скоринга", "Рассчитывает рейтинг клиента; вызывается Кредитным конвейером")
+System_Ext(bki, "Бюро кредитных историй", "Предоставляет кредитную историю по REST API")
+System_Ext(abs, "АБС", "Обеспечивает продолжение обслуживания заявки в отделении")
+System_Ext(sms_gateway, "СМС-шлюз", "Отправляет OTP и статусные уведомления")
+
+ContainerQueue_Ext(kafka, "Kafka", "Apache Kafka", "Доставляет обычные заявки, статусы и обновления витрин")
+
+Container_Boundary(credit_platform, "Платформа онлайн-кредитования") {
+  Component(credit_api, "Credit API", "Java, Spring Boot", "REST API для сайта и интернет-банка: продукты, предложения, заявки и статусы")
+  Component(application_service, "Credit Application Service", "Java, Spring Boot", "Оркестрирует заявку, применяет идемпотентность и выбирает сценарий обработки")
+  Component(otp_service, "OTP and Notification Service", "Java, Spring Boot", "Подтверждает заявку СМС-кодом и отправляет уведомления")
+  Component(conveyor_adapter, "Credit Conveyor Adapter", "Java, Spring Boot", "Передаёт обычные заявки и статусы через Kafka; запрашивает немедленное решение по HTTPS")
+  Component(abs_adapter, "ABS Adapter", "Java, Spring Boot", "Передаёт сквозной идентификатор и данные заявки для продолжения работы в отделении")
+  Component(read_model_updater, "Credit Read Model Updater", "Java, Spring Boot", "Обновляет продукты, статусы и предодобренные предложения из событий")
+  ComponentDb(credit_db, "Credit Read Model", "MS SQL", "Хранит продукты, предодобренные предложения, заявки, статусы и ключи идемпотентности")
+}
+
+Rel(new_client, site, "Вводит данные заявки", "HTTPS")
+Rel(bank_client, ib, "Просматривает предложения и подтверждает заявку", "HTTPS")
+Rel(site, credit_api, "Получает продукты; создаёт заявку", "HTTPS REST")
+Rel(ib, credit_api, "Получает предложения и статусы; создаёт заявку", "HTTPS REST")
+Rel(credit_api, application_service, "Передаёт команды и запросы", "Внутренний вызов")
+Rel(application_service, credit_db, "Сохраняет заявку и проверяет идемпотентность", "SQL")
+Rel(application_service, otp_service, "Запрашивает OTP и уведомления", "Внутренний вызов")
+Rel(otp_service, sms_gateway, "Отправляет OTP и статусные СМС", "HTTPS API")
+Rel(application_service, conveyor_adapter, "Передаёт заявку; запрашивает предварительное решение", "Внутренний вызов")
+Rel(conveyor_adapter, kafka, "Публикует обычные заявки; получает статусы и обновления", "Kafka protocol")
+Rel(conveyor_adapter, conveyor, "Запрашивает немедленное предварительное решение", "HTTPS REST")
+Rel(kafka, conveyor, "Доставляет обычные онлайн-заявки", "Kafka protocol")
+Rel(conveyor, scoring, "Запрашивает скоринг после подачи заявки", "HTTPS REST")
+Rel(scoring, bki, "Получает кредитную историю", "HTTPS REST")
+Rel(kafka, read_model_updater, "Доставляет продукты, предложения и статусы", "Kafka protocol")
+Rel(read_model_updater, credit_db, "Обновляет локальную витрину", "SQL")
+Rel(application_service, abs_adapter, "Передаёт ссылку на онлайн-заявку", "Внутренний вызов")
+Rel(abs_adapter, abs, "Синхронизирует идентификатор и данные для отделения", "Интеграционный API")
+
+SHOW_LEGEND()
+@enduml
